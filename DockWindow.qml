@@ -53,7 +53,7 @@ PanelWindow {
     }
     return count
   }
-  readonly property bool autohide: !!dock && ((dock.autohide && workspaceWindowCount > 0) || fullscreenMode === 1)
+  readonly property bool autohide: !!dock && (dock.visibility === "hidden" || (dock.visibility === "first-app" && workspaceWindowCount > 0) || fullscreenMode === 1)
   property bool revealed: false
   readonly property bool menuOpen: menuItem !== null || settingsMenu
   readonly property bool tucked: autohide && !(revealed || menuOpen || dragging || insertIndex >= 0)
@@ -209,7 +209,7 @@ PanelWindow {
     return Math.max(window.gap, Math.min(window.height - popup.height - window.gap, center - popup.height / 2))
   }
 
-  visible: !remapGuard.remapping
+  visible: !!dock && dock.visibility !== "off"
   color: "transparent"
   WlrLayershell.namespace: "omarchy-dock"
   WlrLayershell.layer: WlrLayer.Top
@@ -266,11 +266,6 @@ PanelWindow {
         else hideTimer.restart()
       }
     }
-  }
-
-  ScreenMoveRemap {
-    id: remapGuard
-    window: window
   }
 
   HyprlandFocusGrab {
@@ -699,14 +694,14 @@ PanelWindow {
       }
 
       SettingGroup {
-        readonly property bool on: !!window.dock && window.dock.autohide
+        readonly property bool on: !!window.dock && window.dock.visibility !== "always"
         title: Commons.I18n.t("dock.autoHide", "Auto-hide")
         options: [
           { value: "on", label: Commons.I18n.t("dock.on", "On") },
           { value: "off", label: Commons.I18n.t("dock.off", "Off") }
         ]
         value: on ? "on" : "off"
-        onPicked: function(value) { Util.execDetached("omarchy-dock autohide " + value) }
+        onPicked: function(value) { Util.execDetached("omarchy-dock visibility " + (value === "on" ? "first-app" : "always")) }
       }
 
       SettingGroup {

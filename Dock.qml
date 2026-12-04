@@ -45,7 +45,14 @@ Item {
   }
   readonly property string position: DockModel.normalizePosition(dockConfig.position)
   readonly property bool vertical: DockModel.isVertical(position)
-  readonly property bool autohide: dockConfig.autohide === true
+  // When the dock is out, as Omarchy 4.6 saves it: always, until the workspace
+  // has a window (first-app), only while the pointer is at its edge (hidden),
+  // or never (off). A config from before 4.6 said autohide instead.
+  readonly property string visibility: {
+    var value = String(dockConfig.visibility || "").trim().toLowerCase()
+    if (["always", "first-app", "hidden", "off"].indexOf(value) >= 0) return value
+    return dockConfig.autohide === true ? "first-app" : "always"
+  }
 
   // The panel behind the icons: none, glassy or opaque. Glassy needs a Hyprland
   // blur rule, which dock-background keeps in step with the setting, so one set
