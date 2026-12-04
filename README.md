@@ -1,8 +1,13 @@
 # Tiling Dock for Omarchy
 
-Omarchy 4.5 ships an app dock, but it only appears on **floating** workspaces.
-Tiling Dock is a drop-in replacement for it that shows up on **every** workspace,
-tiled or floating, and lays out your apps the way the macOS Dock does.
+Tiling Dock is a drop-in replacement for the Omarchy app dock. It shows up on
+**every** workspace, tiled or floating, and lays out your apps the way the macOS
+Dock does: pinned apps first, a separator, then running apps. It adds an opaque
+background, adjustable glass opacity, and theme-tinted or black-and-white icons.
+
+Omarchy 4.5's built-in dock only appeared on floating workspaces, which is why
+Tiling Dock was made. Since Omarchy 4.6 the built-in dock shows on tiled
+workspaces too; Tiling Dock keeps its own layout, background and icon styles.
 
 ![Tiling Dock preview](screenshots/preview.png)
 
@@ -13,8 +18,8 @@ tiled or floating, and lays out your apps the way the macOS Dock does.
 - **Pinned apps first, macOS-style.** Your pinned apps always sit on the left, in
   the order you pinned them. Apps that are open but not pinned show up on the
   right, after a separator.
-- **Smart auto-hide.** With auto-hide on, the dock stays visible on an empty
-  workspace and tucks away only once an app is open there. Push the pointer to
+- **Smart auto-hide.** With auto-hide on (`first-app`), the dock stays visible on
+  an empty workspace and tucks away only once an app is open there. Push the pointer to
   the screen edge to bring it back.
 - **Optional macOS-style background.** Put a frosted-glass or solid panel behind
   the icons, so the dock stays readable on busy wallpapers. The panel takes the
@@ -27,7 +32,7 @@ tiled or floating, and lays out your apps the way the macOS Dock does.
 
 ## Install
 
-Requires **Omarchy 4.5 or later**.
+Requires **Omarchy 4.6 or later**. For Omarchy 4.5, use version 1.2.0 (commit `27224e6`).
 
 ```bash
 omarchy plugin add https://github.com/gusmezomo/omarchy-tiling-dock --enable
@@ -46,7 +51,7 @@ commands work:
 
 ```bash
 omarchy dock position bottom      # top | bottom | left | right
-omarchy dock autohide on          # on | off | toggle
+omarchy dock visibility first-app # always | first-app | hidden | off
 omarchy dock pin org.gnome.Nautilus
 omarchy dock unpin org.gnome.Nautilus
 ```
@@ -56,12 +61,28 @@ Or edit `~/.config/omarchy/shell.json` directly:
 ```json
 "dock": {
   "position": "bottom",
-  "autohide": true,
+  "visibility": "first-app",
   "pinned": ["org.gnome.Nautilus", "chromium", "com.mitchellh.ghostty"]
 }
 ```
 
 Pinned entries are desktop file ids (the `.desktop` file name without the extension).
+
+### Visibility
+
+`visibility` sets when the dock is out, the same setting the built-in dock uses:
+
+| Value | Behavior |
+|---|---|
+| `always` | Always out |
+| `first-app` | Out on an empty workspace, tucked away once it has a window (the default) |
+| `hidden` | Tucked away until the pointer reaches the screen edge |
+| `off` | No dock |
+
+A maximized window tucks the dock away either way, and a fullscreen window
+hides it. The **Auto-hide** switch in the settings strip sets `first-app` (on)
+or `always` (off). A `shell.json` from before Omarchy 4.6 that still says
+`"autohide": true` is read as `first-app`.
 
 ### Settings strip
 
@@ -200,7 +221,8 @@ unmodified copy, so `git diff <first-commit>` shows every change made on top of
 it. The changes are:
 
 - `DockWindow.qml` no longer needs the workspace to be floating to show the dock.
-  Auto-hide only applies when the active workspace has windows. It also draws
+  It follows the `visibility` setting, where `first-app` only tucks the dock
+  away when the active workspace has windows. It also draws
   the separator between pinned and running apps, the optional background panel,
   the settings strip that replaces the apps button's menu, and fades idle pinned apps less (85% instead of 70%).
 - `Dock.qml` always lists pinned apps first, in pin order, and the running apps
