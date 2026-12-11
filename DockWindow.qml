@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -72,7 +71,12 @@ PanelWindow {
   readonly property string background: dock ? dock.background : "none"
   readonly property real glassOpacity: dock ? dock.glassOpacity : 0.4
   readonly property string iconColors: dock ? dock.iconColors : "original"
-  readonly property real themeTint: dock ? dock.themeTint : 1
+  readonly property real themeBrightness: dock ? dock.themeBrightness : 0.5
+  readonly property real themeContrast: dock ? dock.themeContrast : 0.5
+  readonly property color activeThemeColor: dock ? dock.activeThemeColor : Commons.Color.accent
+  readonly property string themeColorToken: dock ? dock.themeColorToken : "accent"
+  readonly property var themePalette: dock ? dock.themePalette : []
+  readonly property string currentThemeName: dock ? dock.currentThemeName : ""
   // Room inward of the dock for its menus: an app's menu has up to three rows,
   // and the apps button's settings strip is as deep as its groups.
   readonly property int appMenuDepth: vertical ? Style.space(180)
@@ -443,15 +447,15 @@ PanelWindow {
 
       Grid {
         readonly property int square: Math.round(window.iconSize * 0.22)
-        // Follows the icon colors like the app icons do: blended toward the
-        // theme's accent by themeTint, or the bar text's own gray in mono.
+        // Follows the icon colors like the app icons do: uses the chosen theme
+        // color scaled by the same brightness level, or bar text's gray in mono.
         readonly property color base: Commons.Color.bar.text
-        readonly property color accent: Commons.Color.accent
+        readonly property color tint: window.activeThemeColor
+        readonly property real brightnessLevel: window.themeBrightness <= 0.5
+          ? 0.55 + 0.9 * window.themeBrightness : 1.0
         readonly property real gray: 0.299 * base.r + 0.587 * base.g + 0.114 * base.b
         readonly property color squareColor: window.iconColors === "theme"
-          ? Qt.rgba(base.r + (accent.r - base.r) * window.themeTint,
-                    base.g + (accent.g - base.g) * window.themeTint,
-                    base.b + (accent.b - base.b) * window.themeTint, base.a)
+          ? Qt.rgba(tint.r * brightnessLevel, tint.g * brightnessLevel, tint.b * brightnessLevel, base.a)
           : window.iconColors === "mono" ? Qt.rgba(gray, gray, gray, base.a) : base
 
         anchors.centerIn: parent
@@ -576,15 +580,21 @@ PanelWindow {
       asynchronous: true
       smooth: true
       mipmap: true
-      // Theme and mono colors are an effect over the icon. Its texture is
-      // twice the icon's size so the hover pop stays sharp.
+      // Theme and mono colors use a custom shader over the icon (perceptual
+      // luminance with brightness/contrast shaping so highlights never blow out).
+      // Its texture is twice the icon's size so hover pops stay sharp.
       layer.enabled: window.iconColors !== "original"
       layer.smooth: true
       layer.textureSize: Qt.size(width * 2, height * 2)
-      layer.effect: MultiEffect {
-        saturation: window.iconColors === "mono" ? -1 : 0
-        colorization: window.iconColors === "theme" ? window.themeTint : 0
-        colorizationColor: Commons.Color.accent
+      layer.effect: ShaderEffect {
+        property variant source
+        property color tintColor: window.activeThemeColor
+        property real brightness: window.themeBrightness
+        property real contrast: window.themeContrast
+        property real monoMode: window.iconColors === "mono" ? 1 : 0
+        fragmentShader: Qt.resolvedUrl("shaders/icon-tint.qsb")
+
+        Behavior on tintColor { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
       }
       opacity: appSlot.launching ? appSlot.pulse : (appSlot.windowCount > 0 ? 1 : window.idleOpacity)
       transform: Translate {
@@ -659,9 +669,12 @@ PanelWindow {
   BorderSurface {
     id: settingsPanel
 
+    property string hoveredColorToken: ""
+    onVisibleChanged: if (!visible) hoveredColorToken = ""
+
     visible: window.contentShown && window.settingsMenu
-    width: settingsGrid.implicitWidth + padding * 2
-    height: settingsGrid.implicitHeight + padding * 2
+    width: settingsContent.implicitWidth + padding * 2
+    height: settingsContent.implicitHeight + padding * 2
     x: window.popupX(body, settingsPanel)
     y: window.popupY(body, settingsPanel)
     radius: Style.cornerRadius
@@ -669,61 +682,302 @@ PanelWindow {
     borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
     padding: Style.spacing.lg
 
-    Grid {
-      id: settingsGrid
+    Column {
+      id: settingsContent
 
       x: settingsPanel.contentLeftInset
       y: settingsPanel.contentTopInset
-      columns: window.vertical ? 1 : 4
-      columnSpacing: Style.spacing.huge
-      rowSpacing: Style.spacing.lg
+      spacing: Style.spacing.lg
 
-      SettingGroup {
-        title: Commons.I18n.t("dock.position", "Position")
-        options: [
-          { value: "top", label: Commons.I18n.t("dock.positionTop", "Top") },
-          { value: "bottom", label: Commons.I18n.t("dock.positionBottom", "Bottom") },
-          { value: "left", label: Commons.I18n.t("dock.positionLeft", "Left") },
-          { value: "right", label: Commons.I18n.t("dock.positionRight", "Right") }
-        ]
-        value: window.position
-        onPicked: function(value) {
-          Util.execDetached("omarchy-dock position " + value)
-          window.closeMenu()
+      // Theme icon controls appear above the default settings so the main
+      // buttons stay in place when switching between Original, Theme, and B&W.
+      Grid {
+        id: themeControls
+
+        visible: window.iconColors === "theme"
+        anchors.horizontalCenter: window.vertical ? undefined : parent.horizontalCenter
+        columns: window.vertical ? 1 : 3
+        columnSpacing: Style.spacing.huge
+        rowSpacing: Style.spacing.lg
+
+        Column {
+          spacing: Style.spacing.sm
+
+          Text {
+            readonly property string shownToken: settingsPanel.hoveredColorToken || window.themeColorToken
+            leftPadding: Style.spacing.xxs
+            textFormat: Text.PlainText
+            text: Commons.I18n.t("dock.themeColor", "Theme color")
+              + (window.currentThemeName ? " (" + window.currentThemeName + ")" : "")
+              + " · " + shownToken
+            color: Commons.Color.muted
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
+          Grid {
+            id: swatchGrid
+            columns: window.vertical ? 5 : 10
+            columnSpacing: Style.spacing.sm
+            rowSpacing: Style.spacing.sm
+
+            Repeater {
+              model: window.themePalette
+
+              delegate: Row {
+                id: swatchRow
+
+                required property int index
+                required property var modelData
+                readonly property bool selected: modelData.key === window.themeColorToken
+                readonly property bool showDivider: index === 2
+
+                spacing: Style.spacing.sm
+
+                Rectangle {
+                  visible: swatchRow.showDivider && !window.vertical
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: 1
+                  height: Style.space(14)
+                  color: Commons.Color.popups.text
+                  opacity: 0.2
+                }
+
+                Item {
+                  id: swatchItem
+
+                  readonly property int ringSize: Style.space(22)
+                  readonly property int dotSize: Style.space(16)
+
+                  width: ringSize
+                  height: ringSize
+
+                  Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: "transparent"
+                    border.width: swatchRow.selected ? Math.max(1, Math.round(Style.fontScale * 1.5)) : 0
+                    border.color: Commons.Color.popups.text
+                    opacity: swatchRow.selected ? 0.9 : 0
+                  }
+
+                  Rectangle {
+                    anchors.centerIn: parent
+                    width: swatchItem.dotSize
+                    height: swatchItem.dotSize
+                    radius: width / 2
+                    color: swatchRow.modelData.color
+                    border.width: 1
+                    border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.22)
+                    scale: swatchMouse.containsMouse && !swatchRow.selected ? 1.15 : 1
+
+                    Behavior on scale { NumberAnimation { duration: Style.duration(100); easing.type: Easing.OutCubic } }
+                  }
+
+                  MouseArea {
+                    id: swatchMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: settingsPanel.hoveredColorToken = swatchRow.modelData.key
+                    onExited: if (settingsPanel.hoveredColorToken === swatchRow.modelData.key) settingsPanel.hoveredColorToken = ""
+                    onClicked: if (window.dock) window.dock.setThemeColor(swatchRow.modelData.key)
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        ThemeSlider {
+          title: Commons.I18n.t("dock.themeBrightness", "Brightness")
+          trackWidth: window.vertical ? settingsGrid.implicitWidth : Style.space(132)
+          value: window.themeBrightness
+          fillColor: window.activeThemeColor
+          onPreviewed: function(pct) { if (window.dock) window.dock.previewThemeBrightness(pct) }
+          onCommitted: function(pct) { if (window.dock) window.dock.setThemeBrightness(pct) }
+          onCanceled: if (window.dock) window.dock.cancelThemeBrightnessPreview()
+        }
+
+        ThemeSlider {
+          title: Commons.I18n.t("dock.themeContrast", "Contrast")
+          trackWidth: window.vertical ? settingsGrid.implicitWidth : Style.space(132)
+          value: window.themeContrast
+          fillColor: window.activeThemeColor
+          onPreviewed: function(pct) { if (window.dock) window.dock.previewThemeContrast(pct) }
+          onCommitted: function(pct) { if (window.dock) window.dock.setThemeContrast(pct) }
+          onCanceled: if (window.dock) window.dock.cancelThemeContrastPreview()
         }
       }
 
-      SettingGroup {
-        readonly property bool on: !!window.dock && window.dock.visibility !== "always"
-        title: Commons.I18n.t("dock.autoHide", "Auto-hide")
-        options: [
-          { value: "on", label: Commons.I18n.t("dock.on", "On") },
-          { value: "off", label: Commons.I18n.t("dock.off", "Off") }
-        ]
-        value: on ? "on" : "off"
-        onPicked: function(value) { Util.execDetached("omarchy-dock visibility " + (value === "on" ? "first-app" : "always")) }
+      Rectangle {
+        visible: window.iconColors === "theme"
+        width: Math.max(settingsGrid.implicitWidth, themeControls.implicitWidth)
+        height: 1
+        color: Commons.Color.popups.text
+        opacity: 0.12
       }
 
-      SettingGroup {
-        title: Commons.I18n.t("dock.background", "Background")
-        options: [
-          { value: "none", label: Commons.I18n.t("dock.backgroundNoneShort", "None") },
-          { value: "glassy", label: Commons.I18n.t("dock.backgroundGlassyShort", "Glassy") },
-          { value: "opaque", label: Commons.I18n.t("dock.backgroundOpaqueShort", "Opaque") }
-        ]
-        value: window.background
-        onPicked: function(value) { window.dock.setBackground(value) }
+      Grid {
+        id: settingsGrid
+
+        anchors.horizontalCenter: window.vertical ? undefined : parent.horizontalCenter
+        columns: window.vertical ? 1 : 4
+        columnSpacing: Style.spacing.huge
+        rowSpacing: Style.spacing.lg
+
+        SettingGroup {
+          title: Commons.I18n.t("dock.position", "Position")
+          options: [
+            { value: "top", label: Commons.I18n.t("dock.positionTop", "Top") },
+            { value: "bottom", label: Commons.I18n.t("dock.positionBottom", "Bottom") },
+            { value: "left", label: Commons.I18n.t("dock.positionLeft", "Left") },
+            { value: "right", label: Commons.I18n.t("dock.positionRight", "Right") }
+          ]
+          value: window.position
+          onPicked: function(value) {
+            Util.execDetached("omarchy-dock position " + value)
+            window.closeMenu()
+          }
+        }
+
+        SettingGroup {
+          readonly property bool on: !!window.dock && window.dock.visibility !== "always"
+          title: Commons.I18n.t("dock.autoHide", "Auto-hide")
+          options: [
+            { value: "on", label: Commons.I18n.t("dock.on", "On") },
+            { value: "off", label: Commons.I18n.t("dock.off", "Off") }
+          ]
+          value: on ? "on" : "off"
+          onPicked: function(value) { Util.execDetached("omarchy-dock visibility " + (value === "on" ? "first-app" : "always")) }
+        }
+
+        SettingGroup {
+          title: Commons.I18n.t("dock.background", "Background")
+          options: [
+            { value: "none", label: Commons.I18n.t("dock.backgroundNoneShort", "None") },
+            { value: "glassy", label: Commons.I18n.t("dock.backgroundGlassyShort", "Glassy") },
+            { value: "opaque", label: Commons.I18n.t("dock.backgroundOpaqueShort", "Opaque") }
+          ]
+          value: window.background
+          onPicked: function(value) { window.dock.setBackground(value) }
+        }
+
+        SettingGroup {
+          title: Commons.I18n.t("dock.iconColors", "Icons")
+          options: [
+            { value: "original", label: Commons.I18n.t("dock.iconsOriginalShort", "Original") },
+            { value: "theme", label: Commons.I18n.t("dock.iconsThemeShort", "Theme") },
+            { value: "mono", label: Commons.I18n.t("dock.iconsMonoShort", "B&W") }
+          ]
+          value: window.iconColors
+          onPicked: function(value) { window.dock.setIconColors(value) }
+        }
+      }
+    }
+  }
+
+  component ThemeSlider: Column {
+    id: sliderGroup
+
+    property string title: ""
+    property int trackWidth: Style.space(116)
+    property real value: 0.5
+    property color fillColor: Commons.Color.accent
+    signal previewed(int percent)
+    signal committed(int percent)
+    signal canceled()
+
+    spacing: Style.spacing.sm
+
+    Item {
+      width: sliderGroup.trackWidth
+      height: sliderTitle.implicitHeight
+
+      Text {
+        id: sliderTitle
+        leftPadding: Style.spacing.xxs
+        textFormat: Text.PlainText
+        text: sliderGroup.title
+        color: Commons.Color.muted
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
       }
 
-      SettingGroup {
-        title: Commons.I18n.t("dock.iconColors", "Icons")
-        options: [
-          { value: "original", label: Commons.I18n.t("dock.iconsOriginalShort", "Original") },
-          { value: "theme", label: Commons.I18n.t("dock.iconsThemeShort", "Theme") },
-          { value: "mono", label: Commons.I18n.t("dock.iconsMonoShort", "B&W") }
-        ]
-        value: window.iconColors
-        onPicked: function(value) { window.dock.setIconColors(value) }
+      Text {
+        anchors.right: parent.right
+        textFormat: Text.PlainText
+        text: Math.round(sliderGroup.value * 100) + "%"
+        color: Commons.Color.popups.text
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    Item {
+      id: sliderTrackArea
+
+      readonly property int knobSize: Style.space(14)
+      readonly property real ratio: Math.max(0, Math.min(1, sliderGroup.value))
+
+      width: sliderGroup.trackWidth
+      height: Style.space(22)
+
+      function percentAt(xPos) {
+        var usable = Math.max(1, width - knobSize)
+        var clamped = Math.max(0, Math.min(usable, xPos - knobSize / 2))
+        return Math.round((clamped / usable) * 100)
+      }
+
+      Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        x: sliderTrackArea.knobSize / 2
+        width: parent.width - sliderTrackArea.knobSize
+        height: Style.space(4)
+        radius: height / 2
+        color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.18)
+
+        // Subtle center mark at the neutral 50% default.
+        Rectangle {
+          anchors.centerIn: parent
+          width: 1
+          height: Style.space(8)
+          color: Commons.Color.popups.text
+          opacity: 0.3
+        }
+
+        Rectangle {
+          width: Math.round(parent.width * sliderTrackArea.ratio)
+          height: parent.height
+          radius: parent.radius
+          color: sliderGroup.fillColor
+        }
+      }
+
+      Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.round((sliderTrackArea.width - sliderTrackArea.knobSize) * sliderTrackArea.ratio)
+        width: sliderTrackArea.knobSize
+        height: sliderTrackArea.knobSize
+        radius: width / 2
+        color: Commons.Color.popups.text
+        border.width: Math.max(1, Math.round(Style.fontScale))
+        border.color: Commons.Color.popups.background
+        scale: sliderMouse.pressed ? 1.15 : (sliderMouse.containsMouse ? 1.08 : 1)
+
+        Behavior on scale { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
+      }
+
+      MouseArea {
+        id: sliderMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: Qt.PointingHandCursor
+        onPressed: function(event) { sliderGroup.previewed(sliderTrackArea.percentAt(event.x)) }
+        onPositionChanged: function(event) { if (pressed) sliderGroup.previewed(sliderTrackArea.percentAt(event.x)) }
+        onReleased: function(event) { sliderGroup.committed(sliderTrackArea.percentAt(event.x)) }
+        onCanceled: sliderGroup.canceled()
       }
     }
   }

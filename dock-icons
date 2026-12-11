@@ -3,30 +3,69 @@
 # Tiling Dock: how the dock's app icons are colored.
 #
 #   original   the icons in their own colors (the default)
-#   theme      the icons tinted with the Omarchy theme's accent color, so they
-#              change along with the theme
+#   theme      the icons recolored with a color from the active Omarchy theme
 #   mono       the icons in black and white
 
 set -euo pipefail
 
 source omarchy-shell-config
 
+THEME_NAME_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme.name"
+VALID_COLOR_RE='^(accent|foreground|red|orange|yellow|green|cyan|blue|magenta)$'
+
 usage() {
   cat <<USAGE
 Usage: dock-icons [original|theme|mono|cycle]
-       dock-icons tint [0-100]
+       dock-icons color [--global] [accent|foreground|red|orange|yellow|green|cyan|blue|magenta|reset]
+       dock-icons brightness [--global] [0-100|reset]
+       dock-icons contrast [--global] [0-100|reset]
+       dock-icons reset [--global]
 
-  (no argument)               Prints the current icon colors
+  (no argument)               Prints the current icon colors mode
   original | theme | mono     Sets how the dock's icons are colored
   cycle                       Steps original, theme, mono and around
-  tint [0-100]                How strongly theme colors tint the icons: lower
-                              keeps more of their own colors (default 100);
-                              prints the current value when given none
+  color [token|reset]         Which color from the current theme recolors the icons
+                              (saved per theme, default accent)
+  brightness [0-100|reset]    Icon brightness in theme mode (saved per theme,
+                              default 50)
+  contrast [0-100|reset]      Icon contrast in theme mode (saved per theme,
+                              default 50)
+  reset                       Clears color, brightness, and contrast overrides for
+                              the current theme (or global defaults with --global)
+
+Pass --global to read or change the default fallback used by themes without
+their own saved settings.
 USAGE
+}
+
+current_theme() {
+  if [[ -r $THEME_NAME_FILE ]]; then
+    tr -d '\r\n' <"$THEME_NAME_FILE"
+  fi
 }
 
 current_colors() {
   jq -r '.dock.iconColors // "original" | if . == "theme" or . == "mono" then . else "original" end' "$(source_file)"
+}
+
+current_theme_color() {
+  local theme
+  theme="$(current_theme)"
+  jq -r --arg theme "$theme" '
+    (.dock.themeIcons[$theme].color // .dock.themeColors[$theme] // .dock.themeColor // "accent")
+    | if (type == "string") and test("^(accent|foreground|red|orange|yellow|green|cyan|blue|magenta)$") then . else "accent" end
+  ' "$(source_file)"
+}
+
+current_theme_number() {
+  local field="$1"
+  local global_key="$2"
+  local theme
+  theme="$(current_theme)"
+  jq -r --arg theme "$theme" --arg field "$field" --arg gkey "$global_key" '
+    (.dock.themeIcons[$theme][$field] // .dock[$gkey] // 50)
+    | if (type == "number") and . >= 0 and . <= 100 then . else 50 end
+  ' "$(source_file)"
 }
 
 cmd_set() {
@@ -44,15 +83,134 @@ cmd_set() {
   echo "Dock icon colors set to $colors"
 }
 
-cmd_tint() {
+cmd_color() {
+  local global=false
+  if [[ ${1:-} == "--global" ]]; then
+    global=true
+    shift
+  fi
+
   if (( $# == 0 )); then
-    jq -r '.dock.themeTint // 100' "$(source_file)"
+    if [[ $global == true ]]; then
+      jq -r '.dock.themeColor // "accent"' "$(source_file)"
+    else
+      current_theme_color
+    fi
     return
   fi
-  (( $# == 1 )) || fail "tint takes a single value"
-  [[ $1 =~ ^[0-9]+$ ]] && (( $1 <= 100 )) || fail "tint must be a whole number from 0 to 100"
-  commit "$NORMALIZE | .dock = (.dock // {}) | .dock.themeTint = \$value" --argjson value "$1"
-  echo "Dock theme tint set to $1"
+
+  (( $# == 1 )) || fail "color takes a single token"
+  local token="$1"
+  local theme
+  theme="$(current_theme)"
+
+  if [[ $token == "reset" ]]; then
+    if [[ $global == true || -z $theme ]]; then
+      commit "$NORMALIZE | .dock = (.dock // {}) | del(.dock.themeColor)"
+      echo "Dock global theme color reset to accent"
+    else
+      commit "$NORMALIZE | .dock = (.dock // {})
+        | if (.dock.themeIcons | type) == \"object\" and (.dock.themeIcons[\$theme] | type) == \"object\"
+          then .dock.themeIcons[\$theme] |= del(.color)
+            | if (.dock.themeIcons[\$theme] | length) == 0 then .dock.themeIcons |= del(.[\$theme]) else . end
+          else . end
+        | if (.dock.themeColors | type) == \"object\" then .dock.themeColors |= del(.[\$theme]) else . end" \
+        --arg theme "$theme"
+      echo "Dock theme color override cleared for $theme"
+    fi
+    return
+  fi
+
+  [[ $token =~ $VALID_COLOR_RE ]] || fail "color must be accent, foreground, red, orange, yellow, green, cyan, blue, magenta, or reset"
+
+  if [[ $global == true || -z $theme ]]; then
+    commit "$NORMALIZE | .dock = (.dock // {}) | .dock.themeColor = \$token" --arg token "$token"
+    echo "Dock global theme color set to $token"
+  else
+    commit "$NORMALIZE | .dock = (.dock // {})
+      | .dock.themeIcons = ((.dock.themeIcons | if type == \"object\" then . else {} end)
+        | .[\$theme] = ((.[\$theme] | if type == \"object\" then . else {} end) + {color: \$token}))
+      | if (.dock.themeColors | type) == \"object\" then .dock.themeColors |= del(.[\$theme]) else . end" \
+      --arg theme "$theme" --arg token "$token"
+    echo "Dock theme color for $theme set to $token"
+  fi
+}
+
+cmd_number() {
+  local field="$1"
+  local global_key="$2"
+  shift 2
+
+  local global=false
+  if [[ ${1:-} == "--global" ]]; then
+    global=true
+    shift
+  fi
+
+  if (( $# == 0 )); then
+    if [[ $global == true ]]; then
+      jq -r --arg gkey "$global_key" '.dock[$gkey] // 50' "$(source_file)"
+    else
+      current_theme_number "$field" "$global_key"
+    fi
+    return
+  fi
+
+  (( $# == 1 )) || fail "$field takes a single value"
+  local value="$1"
+  local theme
+  theme="$(current_theme)"
+
+  if [[ $value == "reset" ]]; then
+    if [[ $global == true || -z $theme ]]; then
+      commit "$NORMALIZE | .dock = (.dock // {}) | del(.dock[\$gkey])" --arg gkey "$global_key"
+      echo "Dock global theme $field reset to 50"
+    else
+      commit "$NORMALIZE | .dock = (.dock // {})
+        | if (.dock.themeIcons | type) == \"object\" and (.dock.themeIcons[\$theme] | type) == \"object\"
+          then .dock.themeIcons[\$theme] |= del(.[\$field])
+            | if (.dock.themeIcons[\$theme] | length) == 0 then .dock.themeIcons |= del(.[\$theme]) else . end
+          else . end" \
+        --arg theme "$theme" --arg field "$field"
+      echo "Dock theme $field override cleared for $theme"
+    fi
+    return
+  fi
+
+  [[ $value =~ ^[0-9]+$ ]] && (( value <= 100 )) || fail "$field must be a whole number from 0 to 100, or reset"
+
+  if [[ $global == true || -z $theme ]]; then
+    commit "$NORMALIZE | .dock = (.dock // {}) | .dock[\$gkey] = \$value" --arg gkey "$global_key" --argjson value "$value"
+    echo "Dock global theme $field set to $value"
+  else
+    commit "$NORMALIZE | .dock = (.dock // {})
+      | .dock.themeIcons = ((.dock.themeIcons | if type == \"object\" then . else {} end)
+        | .[\$theme] = ((.[\$theme] | if type == \"object\" then . else {} end) + {(\$field): \$value}))" \
+      --arg theme "$theme" --arg field "$field" --argjson value "$value"
+    echo "Dock theme $field for $theme set to $value"
+  fi
+}
+
+cmd_reset_all() {
+  local global=false
+  if [[ ${1:-} == "--global" ]]; then
+    global=true
+    shift
+  fi
+  (( $# == 0 )) || fail "reset takes no extra arguments"
+
+  local theme
+  theme="$(current_theme)"
+  if [[ $global == true || -z $theme ]]; then
+    commit "$NORMALIZE | .dock = (.dock // {}) | del(.dock.themeColor, .dock.themeBrightness, .dock.themeContrast)"
+    echo "Dock global theme icon settings reset"
+  else
+    commit "$NORMALIZE | .dock = (.dock // {})
+      | if (.dock.themeIcons | type) == \"object\" then .dock.themeIcons |= del(.[\$theme]) else . end
+      | if (.dock.themeColors | type) == \"object\" then .dock.themeColors |= del(.[\$theme]) else . end" \
+      --arg theme "$theme"
+    echo "Dock theme icon settings cleared for $theme"
+  fi
 }
 
 case "${1:-}" in
@@ -61,9 +219,21 @@ case "${1:-}" in
     (( $# == 1 )) || fail "takes a single value"
     cmd_set "$1"
     ;;
-  tint)
+  color)
     shift
-    cmd_tint "$@"
+    cmd_color "$@"
+    ;;
+  brightness)
+    shift
+    cmd_number brightness themeBrightness "$@"
+    ;;
+  contrast)
+    shift
+    cmd_number contrast themeContrast "$@"
+    ;;
+  reset)
+    shift
+    cmd_reset_all "$@"
     ;;
   -h | --help | help) usage ;;
   *)

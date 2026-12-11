@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import "DockModel.js" as DockModel
 
 // Tiling Dock: the Omarchy app dock on every workspace, tiled or floating.
@@ -66,21 +67,181 @@ Item {
     if (dockConfig.glassOpacity === undefined || dockConfig.glassOpacity === null || isNaN(value)) return 0.4
     return Math.max(0, Math.min(100, value)) / 100
   }
-  // How the app icons are colored: original, theme (tinted with the theme's
-  // accent color) or mono (black and white).
+  // How the app icons are colored: original, theme (tinted with a color from
+  // the active theme's palette) or mono (black and white).
   readonly property string iconColors: dockConfig.iconColors === "theme" || dockConfig.iconColors === "mono"
     ? dockConfig.iconColors : "original"
-  // How strongly the theme tints the icons, 0 to 100: lower keeps more of their
-  // own colors. Anything else falls back to 100.
-  readonly property real themeTint: {
-    var value = Number(dockConfig.themeTint)
-    if (dockConfig.themeTint === undefined || dockConfig.themeTint === null || isNaN(value)) return 1
+
+  readonly property string stateDir: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
+  readonly property var paletteTokenOrder: ["accent", "foreground", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
+  property string currentThemeName: ""
+  property var parsedThemeColors: ({})
+
+  function parseColorsToml(text) {
+    var colors = {}
+    var lines = String(text || "").split(/\r?\n/)
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim()
+      if (!line || line.charAt(0) === "#") continue
+      var match = /^([a-zA-Z0-9_]+)\s*=\s*"(#[0-9a-fA-F]{6,8})"/.exec(line)
+      if (match) colors[match[1]] = match[2]
+    }
+    return colors
+  }
+
+  FileView {
+    id: themeNameFile
+    path: root.stateDir + "/omarchy/current/theme.name"
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.currentThemeName = text().trim()
+    onLoadFailed: root.currentThemeName = ""
+  }
+
+  FileView {
+    id: themeColorsFile
+    path: root.stateDir + "/omarchy/current/theme/colors.toml"
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.parsedThemeColors = root.parseColorsToml(text())
+    onLoadFailed: root.parsedThemeColors = ({})
+  }
+
+  FileView {
+    id: themeGenFile
+    path: root.stateDir + "/omarchy/current/theme.generation"
+    watchChanges: true
+    onFileChanged: {
+      reload()
+      themeNameFile.reload()
+      themeColorsFile.reload()
+    }
+  }
+
+  // Also reload when shell theme colors change, in case the theme directory
+  // was swapped atomically.
+  Connections {
+    target: Commons.Color
+    function onAccentChanged() { themeNameFile.reload(); themeColorsFile.reload() }
+    function onForegroundChanged() { themeNameFile.reload(); themeColorsFile.reload() }
+    function onBackgroundChanged() { themeNameFile.reload(); themeColorsFile.reload() }
+  }
+
+  // Optimistic local state so clicking a swatch or dragging sliders
+  // updates the dock immediately before shell.json reloads from disk.
+  property string pendingThemeColor: ""
+  property real pendingThemeBrightness: -1
+  property real pendingThemeContrast: -1
+  onCurrentThemeNameChanged: {
+    pendingThemeColor = ""
+    pendingThemeBrightness = -1
+    pendingThemeContrast = -1
+  }
+
+  readonly property var currentThemeEntry: {
+    var icons = dockConfig.themeIcons
+    if (icons && typeof icons === "object" && root.currentThemeName && icons[root.currentThemeName] && typeof icons[root.currentThemeName] === "object") {
+      return icons[root.currentThemeName]
+    }
+    return null
+  }
+
+  readonly property var themePalette: {
+    var parsed = root.parsedThemeColors || ({})
+    var out = [
+      { key: "accent", color: String(Commons.Color.accent), group: "semantic" },
+      { key: "foreground", color: String(Commons.Color.foreground), group: "semantic" }
+    ]
+    var chromatic = ["red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
+    for (var i = 0; i < chromatic.length; i++) {
+      var key = chromatic[i]
+      if (parsed[key]) out.push({ key: key, color: parsed[key], group: "palette" })
+    }
+    return out
+  }
+
+  readonly property string themeColorToken: {
+    if (root.pendingThemeColor) return root.pendingThemeColor
+    var entry = root.currentThemeEntry
+    var legacyPerTheme = dockConfig.themeColors
+    var candidate = ""
+    if (entry && entry.color) {
+      candidate = String(entry.color).trim().toLowerCase()
+    } else if (legacyPerTheme && typeof legacyPerTheme === "object" && root.currentThemeName && legacyPerTheme[root.currentThemeName]) {
+      candidate = String(legacyPerTheme[root.currentThemeName]).trim().toLowerCase()
+    } else if (dockConfig.themeColor) {
+      candidate = String(dockConfig.themeColor).trim().toLowerCase()
+    }
+    return root.paletteTokenOrder.indexOf(candidate) >= 0 ? candidate : "accent"
+  }
+
+  readonly property color activeThemeColor: {
+    var token = root.themeColorToken
+    if (token === "accent") return Commons.Color.accent
+    if (token === "foreground") return Commons.Color.foreground
+    var parsed = root.parsedThemeColors || ({})
+    if (parsed[token]) return parsed[token]
+    return Commons.Color.accent
+  }
+
+  // Icon brightness in theme mode, 0 to 100 (saved per theme, default 50).
+  readonly property real themeBrightness: {
+    if (root.pendingThemeBrightness >= 0) return root.pendingThemeBrightness
+    var entry = root.currentThemeEntry
+    var raw = entry && entry.brightness !== undefined && entry.brightness !== null
+      ? entry.brightness : dockConfig.themeBrightness
+    var value = Number(raw)
+    if (raw === undefined || raw === null || isNaN(value)) return 0.5
+    return Math.max(0, Math.min(100, value)) / 100
+  }
+  // Icon contrast in theme mode, 0 to 100 (saved per theme, default 50).
+  readonly property real themeContrast: {
+    if (root.pendingThemeContrast >= 0) return root.pendingThemeContrast
+    var entry = root.currentThemeEntry
+    var raw = entry && entry.contrast !== undefined && entry.contrast !== null
+      ? entry.contrast : dockConfig.themeContrast
+    var value = Number(raw)
+    if (raw === undefined || raw === null || isNaN(value)) return 0.5
     return Math.max(0, Math.min(100, value)) / 100
   }
   readonly property string iconsScript: decodeURIComponent(Qt.resolvedUrl("dock-icons").toString().replace(/^file:\/\//, ""))
 
   function setIconColors(value) {
     Util.execDetached("bash " + Util.shellQuote(root.iconsScript) + " " + Util.shellQuote(value))
+  }
+
+  function setThemeColor(token) {
+    if (root.paletteTokenOrder.indexOf(token) < 0) return
+    root.pendingThemeColor = token
+    Util.execDetached("bash " + Util.shellQuote(root.iconsScript) + " color " + Util.shellQuote(token))
+  }
+
+  function previewThemeBrightness(percent) {
+    root.pendingThemeBrightness = Math.max(0, Math.min(100, Math.round(percent))) / 100
+  }
+
+  function cancelThemeBrightnessPreview() {
+    root.pendingThemeBrightness = -1
+  }
+
+  function setThemeBrightness(percent) {
+    var clamped = Math.max(0, Math.min(100, Math.round(percent)))
+    root.pendingThemeBrightness = clamped / 100
+    Util.execDetached("bash " + Util.shellQuote(root.iconsScript) + " brightness " + String(clamped))
+  }
+
+  function previewThemeContrast(percent) {
+    root.pendingThemeContrast = Math.max(0, Math.min(100, Math.round(percent))) / 100
+  }
+
+  function cancelThemeContrastPreview() {
+    root.pendingThemeContrast = -1
+  }
+
+  function setThemeContrast(percent) {
+    var clamped = Math.max(0, Math.min(100, Math.round(percent)))
+    root.pendingThemeContrast = clamped / 100
+    Util.execDetached("bash " + Util.shellQuote(root.iconsScript) + " contrast " + String(clamped))
   }
 
   readonly property string backgroundScript:decodeURIComponent(Qt.resolvedUrl("dock-background").toString().replace(/^file:\/\//, ""))
@@ -110,7 +271,12 @@ Item {
 
   // A reorder shows at once rather than when the saved config comes back.
   property var pendingPins: null
-  onDockConfigChanged: pendingPins = null
+  onDockConfigChanged: {
+    pendingPins = null
+    pendingThemeColor = ""
+    pendingThemeBrightness = -1
+    pendingThemeContrast = -1
+  }
 
   // Entries that can claim a terminal app's window: those run in a terminal,
   // and those that hand the terminal an app id of their own.

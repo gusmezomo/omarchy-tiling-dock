@@ -24,8 +24,9 @@ workspaces too; Tiling Dock keeps its own layout, background and icon styles.
 - **Optional macOS-style background.** Put a frosted-glass or solid panel behind
   the icons, so the dock stays readable on busy wallpapers. The panel takes the
   bar's color, so it follows your theme.
-- **Icon colors.** Keep the icons in their own colors, tint them with your
-  theme's accent color, or make them black and white.
+- **Icon colors.** Keep the icons in their own colors, recolor them with any
+  color from your theme's palette (with per-theme color, brightness and contrast
+  saved automatically), or make them black and white.
 - **Everything else from the stock dock still works.** You can drag to reorder,
   pin and unpin from the right-click menu, open the app grid, restore minimized
   windows, use any of the four positions, and see running indicators.
@@ -88,9 +89,12 @@ or `always` (off). A `shell.json` from before Omarchy 4.6 that still says
 
 Right-click the apps button (the grid at the start of the dock) to open the
 dock's settings: a strip that opens over the dock like a small dock of its own,
-with the position, auto-hide, background and icon colors side by side. It stays
-open while you try options, and closes when you click outside it or move the
-dock. Next to a dock on the left or right, the groups stack instead.
+with the position, auto-hide, background and icon colors side by side. When
+**Icons** is set to **Theme**, a centered row of theme color swatches plus
+**Brightness** and **Contrast** sliders appears above the main row so the main
+buttons stay in place. It stays open while you try options, and closes when you
+click outside it or move the dock. Next to a dock on the left or right, the
+groups stack instead.
 
 ### Background
 
@@ -171,7 +175,7 @@ The app icons can keep their own colors or be recolored:
 | Value | Look |
 |---|---|
 | `original` | The icons in their own colors (the default) |
-| `theme` | The icons tinted with the Omarchy theme's accent color, changing along with the theme |
+| `theme` | The icons recolored with a color from the active Omarchy theme's palette, with adjustable brightness and contrast |
 | `mono` | The icons in black and white |
 
 Pick one under **Icons** in the settings strip, set `"iconColors"` in the `dock` section
@@ -181,15 +185,31 @@ of `shell.json`, or use the script:
 ~/.config/omarchy/plugins/gusmezomo.dock/dock-icons theme   # original | theme | mono | cycle
 ```
 
-`themeTint` sets how strongly the theme tints the icons, from `0` to `100`.
-Lower keeps more of each icon's own colors; the default is `100`.
+#### Theme color palette, brightness and contrast (saved per theme)
+
+When **Theme** is selected, the settings strip shows color swatches from the active theme's
+`colors.toml` (`accent`, `foreground`, `red`, `orange`, `yellow`, `green`, `cyan`, `blue`,
+`magenta`), plus **Brightness** and **Contrast** sliders (`0`–`100%`, default `50%`).
+
+Color, brightness, and contrast are all saved **per theme** under `themeIcons` (falling back to
+the global defaults `themeColor`, `themeBrightness`, and `themeContrast`), so each theme remembers
+its own tuning:
 
 ```json
-"dock": { "iconColors": "theme", "themeTint": 60 }
+"dock": {
+  "iconColors": "theme",
+  "themeIcons": {
+    "gruvbox": { "color": "foreground", "brightness": 55, "contrast": 60 }
+  }
+}
 ```
 
 ```bash
-~/.config/omarchy/plugins/gusmezomo.dock/dock-icons tint 60
+~/.config/omarchy/plugins/gusmezomo.dock/dock-icons color foreground       # save for current theme
+~/.config/omarchy/plugins/gusmezomo.dock/dock-icons brightness 55          # save for current theme (0-100)
+~/.config/omarchy/plugins/gusmezomo.dock/dock-icons contrast 60            # save for current theme (0-100)
+~/.config/omarchy/plugins/gusmezomo.dock/dock-icons reset                  # clear current theme overrides
+~/.config/omarchy/plugins/gusmezomo.dock/dock-icons color --global accent  # set global fallback
 ```
 
 ## Update
@@ -231,9 +251,10 @@ it. The changes are:
   rule in step with the background setting through `dock-background`.
 - `dock-background` is a new script that sets the background in `shell.json` and
   adds or removes the Hyprland blur rule.
-- `dock-icons` is a new script that sets the icon colors (original, theme or
-  black and white) in `shell.json`; `DockWindow.qml` draws them with a
-  `MultiEffect` over each app icon.
+- `dock-icons` is a new script that sets the icon colors (`original`, `theme` or `mono`) and
+  per-theme color, brightness, and contrast (`themeIcons`, with global fallbacks) in `shell.json`;
+  `DockWindow.qml` draws them with a custom Qt 6 `ShaderEffect` (`shaders/icon-tint.frag` compiled to
+  `shaders/icon-tint.qsb` via `/usr/lib/qt6/bin/qsb --qt6 -o shaders/icon-tint.qsb shaders/icon-tint.frag`).
 - `manifest.json` declares the `menu` kind, with a placeholder `Menu.qml`. That
   is what gives a third-party plugin access to the shell's app library, which is
   used to launch apps, load icons and build the app grid.
