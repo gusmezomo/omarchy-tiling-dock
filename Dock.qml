@@ -291,11 +291,30 @@ Item {
     return out
   }
 
+  // Visible entries indexed by StartupWMClass (lowercased). Some apps ship a
+  // hidden (NoDisplay=true) URI-handler desktop file named after their WMClass
+  // alongside the real launcher entry; heuristicLookup hits the hidden file
+  // first, so we prefer the visible entry that claims the same StartupWMClass.
+  readonly property var entriesByStartupClass: {
+    var values = DesktopEntries.applications.values
+    var map = {}
+    for (var i = 0; i < values.length; i++) {
+      var entry = values[i]
+      if (!entry || entry.noDisplay) continue
+      var cls = String(entry.startupClass || "").trim().toLowerCase()
+      if (cls && !map[cls]) map[cls] = entry
+    }
+    return map
+  }
+
   function entryForAppId(appId) {
     var entry = DesktopEntries.heuristicLookup(appId)
-    if (entry) return entry
+    if (entry && !entry.noDisplay) return entry
+    var cls = String(appId || "").trim().toLowerCase()
+    if (cls && root.entriesByStartupClass[cls]) return root.entriesByStartupClass[cls]
     var id = DockModel.claimingEntryId(appId, root.terminalEntries)
-    return id ? DesktopEntries.byId(id) : null
+    if (id) return DesktopEntries.byId(id)
+    return entry
   }
 
   // A pinned app that is not installed has nothing to launch, so it is left

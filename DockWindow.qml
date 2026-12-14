@@ -64,6 +64,13 @@ PanelWindow {
   // straight to the edge of the dock.
   readonly property int iconInset: Style.spacing.md
   readonly property int slotSize: iconSize + iconInset * 2
+  // Nudge icons slightly inward so the running indicator sits cleanly along
+  // the outer edge without crowding the icon or the panel border.
+  readonly property int indicatorIconOffset: Math.max(1, Math.round(Style.fontScale))
+  readonly property int iconOffsetX: position === "left" ? indicatorIconOffset
+    : position === "right" ? -indicatorIconOffset : 0
+  readonly property int iconOffsetY: position === "top" ? indicatorIconOffset
+    : position === "bottom" ? -indicatorIconOffset : 0
   // A pinned app that is not running is drawn faded, but not so far that it
   // gets lost against the wallpaper.
   readonly property real idleOpacity: 0.85
@@ -439,8 +446,8 @@ PanelWindow {
     Item {
       readonly property int logoSize: Math.round(window.iconSize * 0.88)
 
-      x: window.iconInset
-      y: window.iconInset
+      x: window.iconInset + window.iconOffsetX
+      y: window.iconInset + window.iconOffsetY
       width: window.iconSize
       height: window.iconSize
       scale: appsSlot.hovered ? 1.15 : 1
@@ -513,6 +520,24 @@ PanelWindow {
     property point pressPoint
     property bool dragged: false
     readonly property int windowCount: modelData ? modelData.windows.length : 0
+    readonly property bool focused: {
+      var active = ToplevelManager.activeToplevel
+      var windows = modelData ? modelData.windows : null
+      if (!windows || windows.length === 0) return false
+      for (var i = 0; i < windows.length; i++) {
+        var tl = windows[i].toplevel
+        if (tl && (tl.activated || (active && tl === active))) return true
+      }
+      return false
+    }
+    readonly property bool allMinimized: {
+      var windows = modelData ? modelData.windows : null
+      if (!windows || windows.length === 0) return false
+      for (var i = 0; i < windows.length; i++) {
+        if (!windows[i].minimized) return false
+      }
+      return true
+    }
     property real pulse: 1
 
     // Slots between where the dragged app was and where it would land step
@@ -596,8 +621,8 @@ PanelWindow {
     // Running apps are drawn in full, pinned ones that are not running faded,
     // and one that is starting pulses between the two.
     Image {
-      x: window.iconInset
-      y: window.iconInset
+      x: window.iconInset + window.iconOffsetX
+      y: window.iconInset + window.iconOffsetY
       width: window.iconSize
       height: window.iconSize
       sourceSize: Qt.size(window.iconSize * 2, window.iconSize * 2)
@@ -631,6 +656,54 @@ PanelWindow {
       transformOrigin: window.popOrigin
 
       Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+    }
+
+    // Running indicator along the outer edge of the slot: a subtle dot for
+    // open apps, stretching into a short pill when the app is focused.
+    Rectangle {
+      id: runningIndicator
+
+      readonly property bool active: appSlot.windowCount > 0 || appSlot.launching
+      readonly property int thickness: Math.max(3, Math.round(3 * Style.fontScale))
+      readonly property int dotLength: Math.max(4, Math.round(4 * Style.fontScale))
+      readonly property int focusedLength: Math.max(12, Math.round(14 * Style.fontScale))
+      readonly property int edgeMargin: Math.max(2, Math.round(2 * Style.fontScale))
+      readonly property real targetLength: !active ? 0
+        : (appSlot.focused && appSlot.windowCount > 0 ? focusedLength : dotLength)
+      property real shownLength: targetLength
+
+      readonly property color indicatorColor: window.iconColors === "theme"
+        ? window.activeThemeColor
+        : (window.iconColors === "original" && appSlot.focused ? Commons.Color.accent : Commons.Color.bar.text)
+
+      visible: opacity > 0.01 && shownLength > 0.5
+      width: window.vertical ? thickness : shownLength
+      height: window.vertical ? shownLength : thickness
+      radius: thickness / 2
+      x: window.position === "left" ? edgeMargin
+        : window.position === "right" ? appSlot.width - width - edgeMargin
+        : (appSlot.width - width) / 2
+      y: window.position === "top" ? edgeMargin
+        : window.position === "bottom" ? appSlot.height - height - edgeMargin
+        : (appSlot.height - height) / 2
+      color: indicatorColor
+      opacity: !active ? 0
+        : appSlot.launching && appSlot.windowCount === 0 ? Math.max(0.25, (appSlot.pulse - window.idleOpacity) / (1 - window.idleOpacity))
+        : appSlot.focused ? 1
+        : appSlot.allMinimized ? 0.35
+        : 0.65
+      antialiasing: true
+      transform: Translate {
+        x: window.vertical ? 0 : appSlot.displayedShift
+        y: window.vertical ? appSlot.displayedShift : 0
+      }
+
+      Behavior on shownLength { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      Behavior on opacity {
+        enabled: !appSlot.launching
+        NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
+      }
+      Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
     }
 
     // With animations off it holds still rather than spinning through

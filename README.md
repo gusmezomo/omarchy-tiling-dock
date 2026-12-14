@@ -242,9 +242,11 @@ it. The changes are:
 
 - `DockWindow.qml` no longer needs the workspace to be floating to show the dock.
   It follows the `visibility` setting, where `first-app` only tucks the dock
-  away when the active workspace has windows. It also draws
-  the separator between pinned and running apps, the optional background panel,
-  the settings strip that replaces the apps button's menu, and fades idle pinned apps less (85% instead of 70%).
+  away when the active workspace has windows. It also draws the Omarchy logo
+  apps button, running/focused indicators (dot for open apps, pill for the
+  focused app), the separator between pinned and running apps, the optional
+  background panel, the settings strip that replaces the apps button's menu,
+  and fades idle pinned apps less (85% instead of 70%).
 - `Dock.qml` always lists pinned apps first, in pin order, and the running apps
   after them. It reads the dock settings straight from `shell.json`, because
   cloned plugins don't get the shell's config object. It also keeps the blur
