@@ -672,8 +672,10 @@ PanelWindow {
     property string hoveredColorToken: ""
     onVisibleChanged: if (!visible) hoveredColorToken = ""
 
+    readonly property int contentWidth: Math.max(settingsGrid.implicitWidth, themeControls.visible ? themeControls.implicitWidth : 0)
+
     visible: window.contentShown && window.settingsMenu
-    width: settingsContent.implicitWidth + padding * 2
+    width: contentWidth + padding * 2
     height: settingsContent.implicitHeight + padding * 2
     x: window.popupX(body, settingsPanel)
     y: window.popupY(body, settingsPanel)
@@ -687,6 +689,7 @@ PanelWindow {
 
       x: settingsPanel.contentLeftInset
       y: settingsPanel.contentTopInset
+      width: settingsPanel.contentWidth
       spacing: Style.spacing.lg
 
       // Theme icon controls appear above the default settings so the main
@@ -695,24 +698,58 @@ PanelWindow {
         id: themeControls
 
         visible: window.iconColors === "theme"
-        anchors.horizontalCenter: window.vertical ? undefined : parent.horizontalCenter
+        x: window.vertical ? 0 : Math.round((settingsPanel.contentWidth - implicitWidth) / 2)
         columns: window.vertical ? 1 : 3
         columnSpacing: Style.spacing.huge
         rowSpacing: Style.spacing.lg
 
         Column {
+          id: themeColorGroup
+
+          readonly property string shownToken: settingsPanel.hoveredColorToken || window.themeColorToken
+          readonly property string titleLabel: Commons.I18n.t("dock.themeColor", "Theme color")
+            + (window.currentThemeName ? " (" + window.currentThemeName + ")" : "")
+
           spacing: Style.spacing.sm
 
           Text {
-            readonly property string shownToken: settingsPanel.hoveredColorToken || window.themeColorToken
+            visible: !window.vertical
             leftPadding: Style.spacing.xxs
             textFormat: Text.PlainText
-            text: Commons.I18n.t("dock.themeColor", "Theme color")
-              + (window.currentThemeName ? " (" + window.currentThemeName + ")" : "")
-              + " · " + shownToken
+            text: themeColorGroup.titleLabel + " · " + themeColorGroup.shownToken
             color: Commons.Color.muted
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
+          }
+
+          Item {
+            visible: window.vertical
+            width: settingsGrid.implicitWidth
+            height: verticalColorTitle.implicitHeight
+
+            Text {
+              id: verticalColorTitle
+              anchors.left: parent.left
+              anchors.right: verticalColorToken.left
+              anchors.rightMargin: Style.spacing.sm
+              leftPadding: Style.spacing.xxs
+              textFormat: Text.PlainText
+              text: themeColorGroup.titleLabel
+              color: Commons.Color.muted
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+
+            Text {
+              id: verticalColorToken
+              anchors.right: parent.right
+              textFormat: Text.PlainText
+              text: themeColorGroup.shownToken
+              color: Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
           }
 
           Grid {
@@ -812,7 +849,7 @@ PanelWindow {
 
       Rectangle {
         visible: window.iconColors === "theme"
-        width: Math.max(settingsGrid.implicitWidth, themeControls.implicitWidth)
+        width: settingsPanel.contentWidth
         height: 1
         color: Commons.Color.popups.text
         opacity: 0.12
@@ -821,7 +858,7 @@ PanelWindow {
       Grid {
         id: settingsGrid
 
-        anchors.horizontalCenter: window.vertical ? undefined : parent.horizontalCenter
+        x: window.vertical ? 0 : Math.round((settingsPanel.contentWidth - implicitWidth) / 2)
         columns: window.vertical ? 1 : 4
         columnSpacing: Style.spacing.huge
         rowSpacing: Style.spacing.lg
