@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" fill="none">
+  <defs>
+    <clipPath id="rounded">
+      <rect width="1200" height="1200" rx="120" ry="120"/>
+    </clipPath>
+    <linearGradient id="tone-bands" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="1200">
+      <stop offset="0%" stop-color="#f2f2f2"/>
+      <stop offset="26.316%" stop-color="#f2f2f2"/>
+      <stop offset="26.316%" stop-color="#d6d6d6"/>
+      <stop offset="36.842%" stop-color="#d6d6d6"/>
+      <stop offset="36.842%" stop-color="#b8b8b8"/>
+      <stop offset="57.895%" stop-color="#b8b8b8"/>
+      <stop offset="57.895%" stop-color="#8a8a8a"/>
+      <stop offset="73.684%" stop-color="#8a8a8a"/>
+      <stop offset="73.684%" stop-color="#575757"/>
+      <stop offset="100%" stop-color="#575757"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#rounded)">
+    <path fill="url(#tone-bands)" fill-rule="evenodd" clip-rule="evenodd" d="m1200 1200h-480v-80h400v-1040h-480v160h-400v720h720v-720h-80v-80h160v880h-400v160h-640v-1200h1200zm-1120-80h480v-80h-400v-400h-80zm0-560h80v-400h400v-80h-480z"/>
+  </g>
+</svg>

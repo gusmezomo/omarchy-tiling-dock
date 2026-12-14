@@ -432,10 +432,13 @@ PanelWindow {
       if (window.dock) window.dock.openApps()
     }
 
-    // A grid of app squares reads as "all apps" in any icon theme. Drawn
-    // rather than taken from a font, so its edges stay crisp on the
-    // transparent dock and it fills its slot like the app icons beside it.
+    // The Omarchy logo marks the apps and settings button at the start of the
+    // dock. The SVG carries the official 5-band tonal shading with softly
+    // rounded outer corners; a contrasting backing fills the cutouts so the
+    // logo stays crisp over any wallpaper.
     Item {
+      readonly property int logoSize: Math.round(window.iconSize * 0.88)
+
       x: window.iconInset
       y: window.iconInset
       width: window.iconSize
@@ -445,32 +448,55 @@ PanelWindow {
 
       Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
 
-      Grid {
-        readonly property int square: Math.round(window.iconSize * 0.22)
-        // Follows the icon colors like the app icons do: uses the chosen theme
-        // color scaled by the same brightness level, or bar text's gray in mono.
-        readonly property color base: Commons.Color.bar.text
-        readonly property color tint: window.activeThemeColor
-        readonly property real brightnessLevel: window.themeBrightness <= 0.5
-          ? 0.55 + 0.9 * window.themeBrightness : 1.0
-        readonly property real gray: 0.299 * base.r + 0.587 * base.g + 0.114 * base.b
-        readonly property color squareColor: window.iconColors === "theme"
-          ? Qt.rgba(tint.r * brightnessLevel, tint.g * brightnessLevel, tint.b * brightnessLevel, base.a)
-          : window.iconColors === "mono" ? Qt.rgba(gray, gray, gray, base.a) : base
+      Rectangle {
+        id: logoBacking
+
+        readonly property color themeBg: Commons.Color.background
+        readonly property real bgLum: 0.299 * themeBg.r + 0.587 * themeBg.g + 0.114 * themeBg.b
+        readonly property real logoLum: 0.299 * omarchyLogo.logoColor.r + 0.587 * omarchyLogo.logoColor.g + 0.114 * omarchyLogo.logoColor.b
+        readonly property bool useLightBacking: bgLum >= 0.5 && window.iconColors !== "mono" && logoLum < 0.45
+        property color baseColor: useLightBacking
+          ? themeBg
+          : (bgLum < 0.5 ? themeBg : Qt.rgba(0.1, 0.11, 0.13, 1))
 
         anchors.centerIn: parent
-        columns: 3
-        spacing: Math.round(window.iconSize * 0.1)
+        width: parent.logoSize
+        height: parent.logoSize
+        radius: width * 0.1
+        color: Qt.rgba(baseColor.r, baseColor.g, baseColor.b, 0.9)
+        antialiasing: true
 
-        Repeater {
-          model: 9
+        Behavior on baseColor { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+      }
 
-          delegate: Rectangle {
-            width: parent.square
-            height: parent.square
-            radius: Math.max(1, Math.round(parent.square * 0.2))
-            color: parent.squareColor
-          }
+      Image {
+        id: omarchyLogo
+
+        readonly property color logoColor: window.iconColors === "theme"
+          ? window.activeThemeColor
+          : Commons.Color.accent
+
+        anchors.centerIn: parent
+        width: parent.logoSize
+        height: parent.logoSize
+        // Rasterize on a multiple of the logo's 15x15 grid so every stroke stays crisp.
+        sourceSize: Qt.size(120, 120)
+        source: Qt.resolvedUrl("icons/omarchy.svg")
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        mipmap: true
+        layer.enabled: true
+        layer.smooth: true
+        layer.textureSize: Qt.size(width * 2, height * 2)
+        layer.effect: ShaderEffect {
+          property variant source
+          property color tintColor: omarchyLogo.logoColor
+          property real brightness: window.iconColors === "theme" ? window.themeBrightness : 0.5
+          property real contrast: window.iconColors === "theme" ? window.themeContrast : 0.5
+          property real monoMode: window.iconColors === "mono" ? 1 : 0
+          fragmentShader: Qt.resolvedUrl("shaders/icon-tint.qsb")
+
+          Behavior on tintColor { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
         }
       }
     }

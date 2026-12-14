@@ -87,7 +87,7 @@ or `always` (off). A `shell.json` from before Omarchy 4.6 that still says
 
 ### Settings strip
 
-Right-click the apps button (the grid at the start of the dock) to open the
+Right-click the apps button (the Omarchy logo at the start of the dock) to open the
 dock's settings: a strip that opens over the dock like a small dock of its own,
 with the position, auto-hide, background and icon colors side by side. When
 **Icons** is set to **Theme**, a centered row of theme color swatches plus
