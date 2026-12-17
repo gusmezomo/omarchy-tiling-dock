@@ -71,6 +71,13 @@ Item {
   // the active theme's palette) or mono (black and white).
   readonly property string iconColors: dockConfig.iconColors === "theme" || dockConfig.iconColors === "mono"
     ? dockConfig.iconColors : "original"
+  // Running app indicators along the dock edge: off, dot (default) or number
+  // (workspace numbers in place of the dot, morphing to a pill when focused).
+  property string pendingIndicators: ""
+  readonly property string indicators: {
+    var candidate = root.pendingIndicators || dockConfig.indicators
+    return candidate === "off" || candidate === "number" ? candidate : "dot"
+  }
 
   readonly property string stateDir: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
   readonly property var paletteTokenOrder: ["accent", "foreground", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"]
@@ -244,6 +251,14 @@ Item {
     Util.execDetached("bash " + Util.shellQuote(root.iconsScript) + " contrast " + String(clamped))
   }
 
+  readonly property string indicatorsScript: decodeURIComponent(Qt.resolvedUrl("dock-indicators").toString().replace(/^file:\/\//, ""))
+
+  function setIndicators(value) {
+    if (["off", "dot", "number"].indexOf(value) < 0) return
+    root.pendingIndicators = value
+    Util.execDetached("bash " + Util.shellQuote(root.indicatorsScript) + " " + Util.shellQuote(value))
+  }
+
   readonly property string backgroundScript:decodeURIComponent(Qt.resolvedUrl("dock-background").toString().replace(/^file:\/\//, ""))
   // Until shell.json is read the setting reads as none, and syncing then would
   // drop a glassy dock's blur for a moment.
@@ -276,6 +291,7 @@ Item {
     pendingThemeColor = ""
     pendingThemeBrightness = -1
     pendingThemeContrast = -1
+    pendingIndicators = ""
   }
 
   // Entries that can claim a terminal app's window: those run in a terminal,

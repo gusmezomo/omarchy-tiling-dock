@@ -171,6 +171,24 @@ function pickWindow(windows, workspaceId) {
 }
 
 
+// Workspace numbers for an app's non-minimized windows on regular workspaces,
+// sorted and joined by a middle dot ("1", "1·3", or "1·2+" when spread across
+// more than two workspaces).
+function workspaceIndicatorText(windows) {
+  var list = windows || []
+  var ids = []
+  for (var i = 0; i < list.length; i++) {
+    var window = list[i]
+    if (!window || window.minimized || !(window.workspaceId >= 1)) continue
+    if (ids.indexOf(window.workspaceId) === -1) ids.push(window.workspaceId)
+  }
+  if (ids.length === 0) return ""
+  ids.sort(function(a, b) { return a - b })
+  if (ids.length > 2) return ids[0] + "·" + ids[1] + "+"
+  return ids.join("·")
+}
+
+
 if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
@@ -185,6 +203,7 @@ if (typeof module !== "undefined") {
     orderWithKeyAt: orderWithKeyAt,
     dropIndex: dropIndex,
     pinsInOrder: pinsInOrder,
-    pickWindow: pickWindow
+    pickWindow: pickWindow,
+    workspaceIndicatorText: workspaceIndicatorText
   }
 }

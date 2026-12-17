@@ -64,13 +64,20 @@ PanelWindow {
   // straight to the edge of the dock.
   readonly property int iconInset: Style.spacing.md
   readonly property int slotSize: iconSize + iconInset * 2
-  // Nudge icons slightly inward so the running indicator sits cleanly along
+  // Extra cross-axis room along the outer edge in "number" mode so the
+  // workspace pill sits cleanly inside the dock panel without pushing icons
+  // against the opposite border.
+  readonly property int numberExtraDepth: window.indicators === "number" ? Math.max(3, Math.round(3 * Style.fontScale)) : 0
+  readonly property int slotDepth: slotSize + numberExtraDepth
+  // Nudge icons slightly inward in "dot" mode so the dot sits cleanly along
   // the outer edge without crowding the icon or the panel border.
-  readonly property int indicatorIconOffset: Math.max(1, Math.round(Style.fontScale))
-  readonly property int iconOffsetX: position === "left" ? indicatorIconOffset
-    : position === "right" ? -indicatorIconOffset : 0
-  readonly property int iconOffsetY: position === "top" ? indicatorIconOffset
-    : position === "bottom" ? -indicatorIconOffset : 0
+  readonly property int dotIconOffset: window.indicators === "dot" ? Math.max(1, Math.round(Style.fontScale)) : 0
+  readonly property int iconX: position === "left" ? iconInset + numberExtraDepth + dotIconOffset
+    : position === "right" ? iconInset - dotIconOffset
+    : iconInset
+  readonly property int iconY: position === "top" ? iconInset + numberExtraDepth + dotIconOffset
+    : position === "bottom" ? iconInset - dotIconOffset
+    : iconInset
   // A pinned app that is not running is drawn faded, but not so far that it
   // gets lost against the wallpaper.
   readonly property real idleOpacity: 0.85
@@ -78,6 +85,7 @@ PanelWindow {
   readonly property string background: dock ? dock.background : "none"
   readonly property real glassOpacity: dock ? dock.glassOpacity : 0.4
   readonly property string iconColors: dock ? dock.iconColors : "original"
+  readonly property string indicators: dock ? dock.indicators : "dot"
   readonly property real themeBrightness: dock ? dock.themeBrightness : 0.5
   readonly property real themeContrast: dock ? dock.themeContrast : 0.5
   readonly property color activeThemeColor: dock ? dock.activeThemeColor : Commons.Color.accent
@@ -237,8 +245,8 @@ PanelWindow {
     right: window.position !== "left"
   }
 
-  implicitWidth: window.vertical ? window.gap + window.slotSize + window.popupRoom : 0
-  implicitHeight: window.vertical ? 0 : window.gap + window.slotSize + window.popupRoom
+  implicitWidth: window.vertical ? window.gap + window.slotDepth + window.popupRoom : 0
+  implicitHeight: window.vertical ? 0 : window.gap + window.slotDepth + window.popupRoom
 
   mask: Region {
     item: window.contentShown ? body : null
@@ -298,7 +306,7 @@ PanelWindow {
     // How far the dock is tucked past its edge. Auto-hide slides it, but only
     // while the dock is on screen: arriving on a floating workspace shows it
     // where it belongs at once.
-    property real tuck: window.tucked ? window.slotSize + window.gap : 0
+    property real tuck: window.tucked ? window.slotDepth + window.gap : 0
 
     // Tucking away is quicker than coming back. A gentler curve than
     // Style.easeOut, which crosses the short slide in a frame or two.
@@ -372,8 +380,8 @@ PanelWindow {
       color: Commons.Color.bar.text
       opacity: 0.55
       radius: thickness / 2
-      x: slots.x + (window.vertical ? (slots.width - length) / 2 : boundary - thickness / 2)
-      y: slots.y + (window.vertical ? boundary - thickness / 2 : (slots.height - length) / 2)
+      x: slots.x + (window.vertical ? window.iconX + (window.iconSize - length) / 2 : boundary - thickness / 2)
+      y: slots.y + (window.vertical ? boundary - thickness / 2 : window.iconY + (window.iconSize - length) / 2)
       width: window.vertical ? length : thickness
       height: window.vertical ? thickness : length
     }
@@ -403,8 +411,8 @@ PanelWindow {
     property bool pressed: mouse.pressed
     property alias mouse: mouse
 
-    width: window.slotSize
-    height: window.slotSize
+    width: window.vertical ? window.slotDepth : window.slotSize
+    height: window.vertical ? window.slotSize : window.slotDepth
 
     MouseArea {
       id: mouse
@@ -446,8 +454,8 @@ PanelWindow {
     Item {
       readonly property int logoSize: Math.round(window.iconSize * 0.88)
 
-      x: window.iconInset + window.iconOffsetX
-      y: window.iconInset + window.iconOffsetY
+      x: window.iconX
+      y: window.iconY
       width: window.iconSize
       height: window.iconSize
       scale: appsSlot.hovered ? 1.15 : 1
@@ -538,6 +546,9 @@ PanelWindow {
       }
       return true
     }
+    readonly property string workspaceText: modelData
+      ? DockModel.workspaceIndicatorText(modelData.windows)
+      : ""
     property real pulse: 1
 
     // Slots between where the dragged app was and where it would land step
@@ -621,8 +632,8 @@ PanelWindow {
     // Running apps are drawn in full, pinned ones that are not running faded,
     // and one that is starting pulses between the two.
     Image {
-      x: window.iconInset + window.iconOffsetX
-      y: window.iconInset + window.iconOffsetY
+      x: window.iconX
+      y: window.iconY
       width: window.iconSize
       height: window.iconSize
       sourceSize: Qt.size(window.iconSize * 2, window.iconSize * 2)
@@ -659,15 +670,24 @@ PanelWindow {
     }
 
     // Running indicator along the outer edge of the slot: a subtle dot for
-    // open apps, stretching into a short pill when the app is focused.
+    // open apps (or workspace number below when indicators == "number"),
+    // stretching into a short pill when the app is focused.
     Rectangle {
       id: runningIndicator
 
-      readonly property bool active: appSlot.windowCount > 0 || appSlot.launching
+      readonly property bool showNumber: window.indicators === "number"
+        && appSlot.windowCount > 0
+        && !appSlot.focused
+        && appSlot.workspaceText.length > 0
+      readonly property bool active: window.indicators !== "off"
+        && !showNumber
+        && (appSlot.windowCount > 0 || appSlot.launching)
       readonly property int thickness: Math.max(3, Math.round(3 * Style.fontScale))
       readonly property int dotLength: Math.max(4, Math.round(4 * Style.fontScale))
       readonly property int focusedLength: Math.max(12, Math.round(14 * Style.fontScale))
-      readonly property int edgeMargin: Math.max(2, Math.round(2 * Style.fontScale))
+      readonly property int edgeMargin: window.indicators === "number"
+        ? Math.max(3, Math.round(3.5 * Style.fontScale))
+        : Math.max(2, Math.round(2 * Style.fontScale))
       readonly property real targetLength: !active ? 0
         : (appSlot.focused && appSlot.windowCount > 0 ? focusedLength : dotLength)
       property real shownLength: targetLength
@@ -704,6 +724,69 @@ PanelWindow {
         NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
       }
       Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+    }
+
+    // Workspace number(s) centered along the outer edge in "number" mode when
+    // the app is open but not focused; morphs to the pill above when focused.
+    Rectangle {
+      id: workspaceNumber
+
+      readonly property bool active: runningIndicator.showNumber
+      readonly property int edgeMargin: Math.max(2, Math.round(2 * Style.fontScale))
+      readonly property int badgeHeight: Math.max(14, Math.round(14 * Style.fontScale))
+      readonly property int padX: Math.max(4, Math.round(4 * Style.fontScale))
+      readonly property color surface: Commons.Color.bar.background
+      readonly property color badgeColor: runningIndicator.indicatorColor
+      property string shownText: ""
+
+      function syncText() {
+        if (appSlot.workspaceText.length > 0) shownText = appSlot.workspaceText
+      }
+
+      Component.onCompleted: syncText()
+      Connections {
+        target: appSlot
+        function onWorkspaceTextChanged() { workspaceNumber.syncText() }
+      }
+
+      visible: opacity > 0.01 && shownText.length > 0
+      z: 1
+      width: Math.max(badgeHeight, Math.ceil(workspaceNumberLabel.implicitWidth) + padX * 2)
+      height: badgeHeight
+      radius: height / 2
+      color: Qt.rgba(surface.r, surface.g, surface.b, 0.92)
+      border.width: Math.max(1, Math.round(Style.fontScale))
+      border.color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, window.iconColors === "theme" ? 0.42 : 0.24)
+      opacity: active ? 1 : 0
+      antialiasing: true
+      x: window.position === "left" ? edgeMargin
+        : window.position === "right" ? appSlot.width - width - edgeMargin
+        : Math.round((appSlot.width - width) / 2)
+      y: window.position === "top" ? edgeMargin
+        : window.position === "bottom" ? appSlot.height - height - edgeMargin
+        : Math.round((appSlot.height - height) / 2)
+      transform: Translate {
+        x: window.vertical ? 0 : appSlot.displayedShift
+        y: window.vertical ? appSlot.displayedShift : 0
+      }
+
+      Behavior on opacity { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+      Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+      Behavior on border.color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+
+      Text {
+        id: workspaceNumberLabel
+
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: workspaceNumber.shownText
+        color: Qt.rgba(workspaceNumber.badgeColor.r, workspaceNumber.badgeColor.g, workspaceNumber.badgeColor.b, 0.9)
+        font.family: Style.font.family
+        font.pixelSize: Math.max(9, Math.round(9.5 * Style.fontScale))
+        font.weight: Font.DemiBold
+
+        Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+      }
     }
 
     // With animations off it holds still rather than spinning through
@@ -958,7 +1041,7 @@ PanelWindow {
         id: settingsGrid
 
         x: window.vertical ? 0 : Math.round((settingsPanel.contentWidth - implicitWidth) / 2)
-        columns: window.vertical ? 1 : 4
+        columns: window.vertical ? 1 : 5
         columnSpacing: Style.spacing.huge
         rowSpacing: Style.spacing.lg
 
@@ -1008,6 +1091,17 @@ PanelWindow {
           ]
           value: window.iconColors
           onPicked: function(value) { window.dock.setIconColors(value) }
+        }
+
+        SettingGroup {
+          title: Commons.I18n.t("dock.indicators", "Indicators")
+          options: [
+            { value: "off", label: Commons.I18n.t("dock.off", "Off") },
+            { value: "dot", label: Commons.I18n.t("dock.indicatorsDotShort", "Dot") },
+            { value: "number", label: Commons.I18n.t("dock.indicatorsNumberShort", "Number") }
+          ]
+          value: window.indicators
+          onPicked: function(value) { window.dock.setIndicators(value) }
         }
       }
     }

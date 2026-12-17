@@ -1,0 +1,53 @@
+#!/bin/bash
+
+# Tiling Dock: running app indicators along the dock edge.
+#
+#   off      no running indicators
+#   dot      a dot for open apps and a pill for the focused app (the default)
+#   number   the app's workspace number(s) in place of the dot, and a pill when focused
+
+set -euo pipefail
+
+source omarchy-shell-config
+
+usage() {
+  cat <<USAGE
+Usage: dock-indicators [off|dot|number|cycle]
+
+  (no argument)               Prints the current running indicator style
+  off | dot | number          Sets how open apps are indicated on the dock
+  cycle                       Steps off, dot, number and around
+USAGE
+}
+
+current_indicators() {
+  jq -r '.dock.indicators // "dot" | if . == "off" or . == "number" then . else "dot" end' "$(source_file)"
+}
+
+cmd_set() {
+  local mode="$1"
+  if [[ $mode == "cycle" ]]; then
+    case $(current_indicators) in
+      off) mode="dot" ;;
+      dot) mode="number" ;;
+      *) mode="off" ;;
+    esac
+  fi
+  [[ $mode =~ ^(off|dot|number)$ ]] || fail "indicators must be off, dot, number, or cycle"
+
+  commit "$NORMALIZE | .dock = (.dock // {}) | .dock.indicators = \$mode" --arg mode "$mode"
+  echo "Dock indicators set to $mode"
+}
+
+case "${1:-}" in
+  "") current_indicators ;;
+  off | dot | number | cycle)
+    (( $# == 1 )) || fail "takes a single value"
+    cmd_set "$1"
+    ;;
+  -h | --help | help) usage ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac

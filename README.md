@@ -27,9 +27,12 @@ workspaces too; Tiling Dock keeps its own layout, background and icon styles.
 - **Icon colors.** Keep the icons in their own colors, recolor them with any
   color from your theme's palette (with per-theme color, brightness and contrast
   saved automatically), or make them black and white.
+- **Running & workspace indicators.** Choose between a dot/pill indicator,
+  workspace numbers (`1`, `1·3`, `1·2+`) that morph into a pill when the app is
+  focused, or turn indicators off completely.
 - **Everything else from the stock dock still works.** You can drag to reorder,
   pin and unpin from the right-click menu, open the app grid, restore minimized
-  windows, use any of the four positions, and see running indicators.
+  windows, and use any of the four positions.
 
 ## Install
 
@@ -89,7 +92,7 @@ or `always` (off). A `shell.json` from before Omarchy 4.6 that still says
 
 Right-click the apps button (the Omarchy logo at the start of the dock) to open the
 dock's settings: a strip that opens over the dock like a small dock of its own,
-with the position, auto-hide, background and icon colors side by side. When
+with the position, auto-hide, background, icon colors and running indicators side by side. When
 **Icons** is set to **Theme**, a centered row of theme color swatches plus
 **Brightness** and **Contrast** sliders appears above the main row so the main
 buttons stay in place. It stays open while you try options, and closes when you
@@ -212,6 +215,24 @@ its own tuning:
 ~/.config/omarchy/plugins/gusmezomo.dock/dock-icons color --global accent  # set global fallback
 ```
 
+### Running indicators
+
+Running apps can show a classic dot/pill indicator, their workspace number(s),
+or no indicator at all:
+
+| Value | Look |
+|---|---|
+| `off` | No running indicators |
+| `dot` | A dot for open apps, stretching into a pill for the focused app (the default) |
+| `number` | A theme-matched pill showing the app's workspace number(s) (`1`, `1·3`, `1·2+`) in place of the dot, morphing into the focused pill when active |
+
+Pick one under **Indicators** in the settings strip, set `"indicators"` in the
+`dock` section of `shell.json`, or use the script:
+
+```bash
+~/.config/omarchy/plugins/gusmezomo.dock/dock-indicators number   # off | dot | number | cycle
+```
+
 ## Update
 
 ```bash
@@ -243,10 +264,11 @@ it. The changes are:
 - `DockWindow.qml` no longer needs the workspace to be floating to show the dock.
   It follows the `visibility` setting, where `first-app` only tucks the dock
   away when the active workspace has windows. It also draws the Omarchy logo
-  apps button, running/focused indicators (dot for open apps, pill for the
-  focused app), the separator between pinned and running apps, the optional
-  background panel, the settings strip that replaces the apps button's menu,
-  and fades idle pinned apps less (85% instead of 70%).
+  apps button, configurable running indicators (`off`, `dot`, or `number` with
+  workspace numbers morphing into a focused pill), the separator between pinned
+  and running apps, the optional background panel, the settings strip that
+  replaces the apps button's menu, and fades idle pinned apps less (85% instead
+  of 70%).
 - `Dock.qml` always lists pinned apps first, in pin order, and the running apps
   after them. It reads the dock settings straight from `shell.json`, because
   cloned plugins don't get the shell's config object. It also keeps the blur
@@ -257,6 +279,7 @@ it. The changes are:
   per-theme color, brightness, and contrast (`themeIcons`, with global fallbacks) in `shell.json`;
   `DockWindow.qml` draws them with a custom Qt 6 `ShaderEffect` (`shaders/icon-tint.frag` compiled to
   `shaders/icon-tint.qsb` via `/usr/lib/qt6/bin/qsb --qt6 -o shaders/icon-tint.qsb shaders/icon-tint.frag`).
+- `dock-indicators` is a new script that sets the running indicator style (`off`, `dot`, or `number`) in `shell.json`.
 - `manifest.json` declares the `menu` kind, with a placeholder `Menu.qml`. That
   is what gives a third-party plugin access to the shell's app library, which is
   used to launch apps, load icons and build the app grid.
